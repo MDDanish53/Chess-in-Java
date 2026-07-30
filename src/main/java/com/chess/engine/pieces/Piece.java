@@ -8,12 +8,16 @@ import java.util.List;
 
 public abstract class Piece {
 
-    protected final int piecePositiion;
+    protected final int piecePosition;
     protected final Alliance pieceAlliance;
 
-    Piece(final int piecePositiion, final Alliance pieceAlliance) {
-        this.piecePositiion = piecePositiion;
+    Piece(final int piecePosition, final Alliance pieceAlliance) {
+        this.piecePosition = piecePosition;
         this.pieceAlliance = pieceAlliance;
+    }
+
+    public Alliance getPieceAlliance() {
+        return this.pieceAlliance;
     }
 
     public abstract List<Move> calculateLegalMoves(final Board board);
