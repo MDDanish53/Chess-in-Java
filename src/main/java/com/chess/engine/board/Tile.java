@@ -31,6 +31,10 @@ public abstract class Tile {
     public abstract boolean isTileOccupied();
     public abstract Piece getPiece();
 
+    public int getTileCoordinate() {
+        return this.tileCoordinate;
+    }
+
     public static final class EmptyTile extends Tile {
 
         private EmptyTile(final int coordinate) {
@@ -65,7 +69,7 @@ public abstract class Tile {
 
         @Override
         public String toString() {
-            return getPiece().getPieceAlliance().isBlack() ? getPiece().toString().toLowerCase() : getPiece().toString();
+            return getPiece().getPieceAlliance().isBlack() ? getPiece().toString().toLowerCase() : getPiece()    .toString();
         }
 
         @Override
