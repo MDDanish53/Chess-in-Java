@@ -45,6 +45,8 @@ public class Table {
     private final static Dimension OUTER_FRAME_DIMENSION = new Dimension(600, 600);
     private final static Dimension BOARD_PANEL_DIMENSION = new Dimension(400, 350);
     private final static Dimension TILE_PANEL_DIMENSION = new Dimension(10, 10);
+
+    // Path set to art/neo/
     private static String defaultPieceImagesPath = "art/simple/";
 
     private final Color lightTileColor = Color.decode("#FFFACD");
@@ -115,6 +117,7 @@ public class Table {
             @Override
             public void actionPerformed(ActionEvent e) {
                 highlightLegalMoves = legalMoveHighlighterCheckbox.isSelected();
+                boardPanel.drawBoard(chessBoard);
             }
         });
         preferencesMenu.add(legalMoveHighlighterCheckbox);
@@ -212,9 +215,12 @@ public class Table {
     private class TilePanel extends JPanel {
 
         private final int tileId;
+        private BufferedImage pieceImage = null;
+        private BufferedImage dotImage = null;
+        private boolean isLegalMoveTile = false;
 
         TilePanel(final BoardPanel boardPanel, final int tileId) {
-            super(new GridBagLayout());
+            super(new BorderLayout());
             this.tileId = tileId;
             setPreferredSize(TILE_PANEL_DIMENSION);
             assignTileColor();
@@ -258,24 +264,13 @@ public class Table {
                 }
 
                 @Override
-                public void mousePressed(final MouseEvent e) {
-
-                }
-
+                public void mousePressed(final MouseEvent e) {}
                 @Override
-                public void mouseReleased(final MouseEvent e) {
-
-                }
-
+                public void mouseReleased(final MouseEvent e) {}
                 @Override
-                public void mouseEntered(final MouseEvent e) {
-
-                }
-
+                public void mouseEntered(final MouseEvent e) {}
                 @Override
-                public void mouseExited(final MouseEvent e) {
-
-                }
+                public void mouseExited(final MouseEvent e) {}
             });
 
             validate();
@@ -290,34 +285,77 @@ public class Table {
         }
 
         private void assignTilePieceIcon(final Board board) {
-            this.removeAll();
-            if(board.getTile(this.tileId).isTileOccupied()) {
+            this.pieceImage = null;
+            if (board.getTile(this.tileId).isTileOccupied()) {
                 try {
-                    final BufferedImage image = ImageIO.read(new File(defaultPieceImagesPath + board.getTile(this.tileId)
-                                                                                                .getPiece()
-                                                                                                .getPieceAlliance()
-                                                                                                .toString()
-                                                                                                .substring(0, 1) +
-                            board.getTile(this.tileId).getPiece().toString() + ".gif"));
-                    add(new JLabel(new ImageIcon(image)));
-                } catch(IOException e) {
+                    final String pieceName = board.getTile(this.tileId)
+                            .getPiece()
+                            .getPieceAlliance()
+                            .toString()
+                            .substring(0, 1) +
+                            board.getTile(this.tileId).getPiece().toString() + ".png";
+
+                    this.pieceImage = ImageIO.read(new File(defaultPieceImagesPath + pieceName));
+                } catch (IOException e) {
                     e.printStackTrace();
                 }
             }
         }
 
         private void highlightLegals(final Board board) {
-            if(highlightLegalMoves) {
-                for(final Move move : pieceLegalMoves(board)) {
-                    if(move.getDestinationCoordinate() == this.tileId) {
-                        try {
-                            add(new JLabel(new ImageIcon(ImageIO.read(new File("art/misc/green_dot.png")))));
-                        } catch(Exception e) {
-                            e.printStackTrace();
-                        }
+            this.isLegalMoveTile = false;
+            if (highlightLegalMoves) {
+                for (final Move move : pieceLegalMoves(board)) {
+                    if (move.getDestinationCoordinate() == this.tileId) {
+                        this.isLegalMoveTile = true;
+                        break;
                     }
                 }
             }
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+
+            Graphics2D g2d = (Graphics2D) g.create();
+
+            // High Quality Anti-Aliasing for Smooth Vectors
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+
+            // 1. LEGAL MOVE HIGHLIGHT (Pehele Background Paint Karenge)
+            if (this.isLegalMoveTile) {
+                int tileSize = Math.min(getWidth(), getHeight());
+
+                // CAPTURE MOVE: Tile occupied hai toh sirf Tile Background Bright Glow hoga (No Ring!)
+                if (this.pieceImage != null) {
+                    g2d.setColor(new Color(235, 75, 60, 140)); // Vibrant Red/Orange Transparent Overlay
+                    g2d.fillRect(0, 0, getWidth(), getHeight());
+                }
+                // NORMAL MOVE: Empty tile par standard Bright Green Dot
+                else {
+                    g2d.setColor(new Color(30, 160, 45, 200));
+
+                    int dotDiameter = (int) (tileSize * 0.35);
+                    int x = (getWidth() - dotDiameter) / 2;
+                    int y = (getHeight() - dotDiameter) / 2;
+
+                    g2d.fillOval(x, y, dotDiameter, dotDiameter);
+                }
+            }
+
+            // 2. PIECE IMAGE DRAW (Background Highlight ke Upar Clean Render Hoga)
+            if (this.pieceImage != null) {
+                int tileSize = Math.min(getWidth(), getHeight());
+                int pieceSize = (int) (tileSize * 0.85);
+                int x = (getWidth() - pieceSize) / 2;
+                int y = (getHeight() - pieceSize) / 2;
+                g2d.drawImage(this.pieceImage, x, y, pieceSize, pieceSize, null);
+            }
+
+            g2d.dispose();
         }
 
         private Collection<Move> pieceLegalMoves(final Board board) {
@@ -329,10 +367,10 @@ public class Table {
 
         private void assignTileColor() {
             if(BoardUtils.EIGHTH_RANK[this.tileId] || BoardUtils.SIXTH_RANK[this.tileId] ||
-               BoardUtils.FOURTH_RANK[this.tileId] || BoardUtils.SECOND_RANK[this.tileId]) {
+                    BoardUtils.FOURTH_RANK[this.tileId] || BoardUtils.SECOND_RANK[this.tileId]) {
                 setBackground(this.tileId % 2 == 0 ? lightTileColor : darkTileColor);
             } else if(BoardUtils.SEVENTH_RANK[this.tileId] || BoardUtils.FIFTH_RANK[this.tileId] ||
-                      BoardUtils.THIRD_RANK[this.tileId] || BoardUtils.FIRST_RANK[this.tileId]) {
+                    BoardUtils.THIRD_RANK[this.tileId] || BoardUtils.FIRST_RANK[this.tileId]) {
                 setBackground(this.tileId % 2 != 0 ? lightTileColor : darkTileColor);
             }
         }

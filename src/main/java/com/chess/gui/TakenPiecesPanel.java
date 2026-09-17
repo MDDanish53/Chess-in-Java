@@ -23,16 +23,24 @@ public class TakenPiecesPanel extends JPanel {
     private final JPanel northPanel;
     private final JPanel southPanel;
 
-    private static final Color PANEL_COLOR = Color.decode("0xFDFE6");
-    private static final Dimension TAKEN_PIECES_DIMENSION = new Dimension(40, 80);
+    // Visual Improvements: Clean background & better dimensions
+    private static final Color PANEL_COLOR = Color.decode("0xFDFEFE");
+    private static final Dimension TAKEN_PIECES_DIMENSION = new Dimension(70, 100);
     private static final EtchedBorder PANEL_BORDER = new EtchedBorder(EtchedBorder.RAISED);
 
     public TakenPiecesPanel() {
         super(new BorderLayout());
         this.setBackground(PANEL_COLOR);
         this.setBorder(PANEL_BORDER);
-        this.northPanel = new JPanel(new GridLayout(8, 2));
-        this.southPanel = new JPanel(new GridLayout(8, 2));
+
+        // Layout Spacing: 2px gap added for clean alignment
+        this.northPanel = new JPanel(new GridLayout(8, 2, 2, 2));
+        this.southPanel = new JPanel(new GridLayout(8, 2, 2, 2));
+
+        // Sub-panels color match
+        this.northPanel.setBackground(PANEL_COLOR);
+        this.southPanel.setBackground(PANEL_COLOR);
+
         this.add(this.northPanel, BorderLayout.NORTH);
         this.add(this.southPanel, BorderLayout.SOUTH);
         setPreferredSize(TAKEN_PIECES_DIMENSION);
@@ -41,6 +49,7 @@ public class TakenPiecesPanel extends JPanel {
     public void redo(final MoveLog moveLog) {
         this.southPanel.removeAll();
         this.northPanel.removeAll();
+
         final List<Piece> whiteTakenPieces = new ArrayList<>();
         final List<Piece> blackTakenPieces = new ArrayList<>();
 
@@ -56,8 +65,8 @@ public class TakenPiecesPanel extends JPanel {
                 }
             }
         }
-        Collections.sort(whiteTakenPieces, new Comparator<Piece>() {
 
+        Collections.sort(whiteTakenPieces, new Comparator<Piece>() {
             @Override
             public int compare(Piece o1, Piece o2) {
                 return Ints.compare(o1.getPieceValue(), o2.getPieceValue());
@@ -65,38 +74,41 @@ public class TakenPiecesPanel extends JPanel {
         });
 
         Collections.sort(blackTakenPieces, new Comparator<Piece>() {
-
             @Override
             public int compare(Piece o1, Piece o2) {
                 return Ints.compare(o1.getPieceValue(), o2.getPieceValue());
             }
         });
 
-        for(final Piece takenPiece : whiteTakenPieces) {
+        // 1. Black Captured Pieces -> South Panel (White Player Side)
+        for(final Piece takenPiece : blackTakenPieces) {
             try {
                 final BufferedImage image = ImageIO.read(new File("art/simple/" +
-                        takenPiece.getPieceAlliance().toString().substring(0, 1) + "" + takenPiece.toString() + ".gif"));
+                        takenPiece.getPieceAlliance().toString().substring(0, 1) + "" + takenPiece.toString() + ".png"));
                 final ImageIcon icon = new ImageIcon(image);
-                final JLabel imageLabel = new JLabel();
-                this.southPanel.add(imageLabel);
+                final Image scaledImage = icon.getImage().getScaledInstance(25, 25, Image.SCALE_SMOOTH);
+                final JLabel imageLabel = new JLabel(new ImageIcon(scaledImage));
+                this.southPanel.add(imageLabel); // SWAPPED: Rendered at South
             } catch(final IOException e) {
                 e.printStackTrace();
             }
         }
 
-        for(final Piece takenPiece : blackTakenPieces) {
+        // 2. White Captured Pieces -> North Panel (Black Player Side)
+        for(final Piece takenPiece : whiteTakenPieces) {
             try {
                 final BufferedImage image = ImageIO.read(new File("art/simple/" +
-                        takenPiece.getPieceAlliance().toString().substring(0, 1) + "" + takenPiece.toString() + ".gif"));
+                        takenPiece.getPieceAlliance().toString().substring(0, 1) + "" + takenPiece.toString() + ".png"));
                 final ImageIcon icon = new ImageIcon(image);
-                final JLabel imageLabel = new JLabel();
-                this.southPanel.add(imageLabel);
+                final Image scaledImage = icon.getImage().getScaledInstance(25, 25, Image.SCALE_SMOOTH);
+                final JLabel imageLabel = new JLabel(new ImageIcon(scaledImage));
+                this.northPanel.add(imageLabel); // SWAPPED: Rendered at North
             } catch(final IOException e) {
                 e.printStackTrace();
             }
         }
 
         validate();
+        repaint();
     }
-
 }
