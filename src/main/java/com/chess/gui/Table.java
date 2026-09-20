@@ -182,6 +182,66 @@ public class Table extends Observable {
         }
     }
 
+//    private void showGameOverDialog(String message) {
+//
+//        Object[] options = {
+//                "Play Again",
+//                "Exit"
+//        };
+//
+//        int result = JOptionPane.showOptionDialog(
+//                gameFrame,
+//                message,
+//                "Game Over",
+//                JOptionPane.YES_NO_OPTION,
+//                JOptionPane.INFORMATION_MESSAGE,
+//                null,
+//                options,
+//                options[0]
+//        );
+//
+//        if (result == JOptionPane.YES_OPTION) {
+//            restartGame();
+//        } else {
+//            System.exit(0);
+//        }
+//    }
+
+    private void showGameOverDialog(String message) {
+        JOptionPane.showMessageDialog(
+                gameFrame,
+                message,
+                "Game Over",
+                JOptionPane.INFORMATION_MESSAGE
+        );
+    }
+
+    private void restartGame() {
+
+        this.chessBoard = Board.createStandardBoard();
+
+        this.moveLog.clear();
+
+        this.sourceTile = null;
+        this.destinationTile = null;
+        this.humanMovedPiece = null;
+        this.computerMove = null;
+        this.aiThinking = false;
+
+        this.gameHistoryPanel.redo(
+                this.chessBoard,
+                this.moveLog
+        );
+
+        this.takenPiecesPanel.redo(
+                this.moveLog
+        );
+
+        this.boardPanel.drawBoard(
+                this.chessBoard
+        );
+    }
+
     private JMenuBar createTableMenuBar() {
         final JMenuBar tableMenuBar = new JMenuBar();
         tableMenuBar.add(createFileMenu());
@@ -270,12 +330,6 @@ public class Table extends Observable {
                 final AIThinkTank thinkTank = new AIThinkTank();
                 thinkTank.execute();
             }
-            if(Table.get().getGameBoard().currentPlayer().isInCheckMate()) {
-                System.out.println("Game Over! " + Table.get().getGameBoard().currentPlayer() + " is in checkmate!");
-            }
-            if(Table.get().getGameBoard().currentPlayer().isInStaleMate()) {
-                System.out.println("Game Over! " + Table.get().getGameBoard().currentPlayer() + " is in stalemate!");
-            }
         }
     }
 
@@ -324,6 +378,33 @@ public class Table extends Observable {
         }
     }
 
+    private void checkGameOver() {
+
+        if (chessBoard.currentPlayer().isInCheckMate()) {
+
+            String winner = chessBoard.currentPlayer()
+                    .getOpponent()
+                    .getAlliance()
+                    .toString();
+
+            SwingUtilities.invokeLater(() -> {
+                showGameOverDialog(
+                        "Checkmate!\n" +
+                                winner + " wins!"
+                );
+            });
+
+        } else if (chessBoard.currentPlayer().isInStaleMate()) {
+
+            SwingUtilities.invokeLater(() -> {
+                showGameOverDialog(
+                        "Stalemate!\n" +
+                                "The game is a draw."
+                );
+            });
+        }
+    }
+
     private static class AIThinkTank extends SwingWorker<Move, String> {
 
         private AIThinkTank() {}
@@ -347,7 +428,12 @@ public class Table extends Observable {
                 Table.get().getGameHistoryPanel().redo(Table.get().getGameBoard(), Table.get().getMoveLog());
                 Table.get().getTakenPiecesPanel().redo(Table.get().getMoveLog());
                 Table.get().getBoardPanel().drawBoard(Table.get().getGameBoard());
-                Table.get().moveMadeUpdate(PlayerType.COMPUTER);
+                Table.get().checkGameOver();
+
+                if (!Table.get().getGameBoard().currentPlayer().isInCheckMate() &&
+                        !Table.get().getGameBoard().currentPlayer().isInStaleMate()) {
+                    Table.get().moveMadeUpdate(PlayerType.COMPUTER);
+                }
             } catch(InterruptedException e) {
                 e.printStackTrace();
             } catch(ExecutionException e) {
@@ -488,6 +574,7 @@ public class Table extends Observable {
         private BufferedImage pieceImage = null;
         private BufferedImage dotImage = null;
         private boolean isLegalMoveTile = false;
+        private boolean isKingInCheck = false;
 
         TilePanel(final BoardPanel boardPanel, final int tileId) {
             super(new BorderLayout());
@@ -531,11 +618,19 @@ public class Table extends Observable {
                         SwingUtilities.invokeLater(new Runnable() {
                             @Override
                             public void run() {
+
                                 gameHistoryPanel.redo(chessBoard, moveLog);
                                 takenPiecesPanel.redo(moveLog);
-                                if(gameSetup.isAIPlayer(chessBoard.currentPlayer())) {
+
+                                Table.get().checkGameOver();
+
+                                if(gameSetup.isAIPlayer(chessBoard.currentPlayer()) &&
+                                        !chessBoard.currentPlayer().isInCheckMate() &&
+                                        !chessBoard.currentPlayer().isInStaleMate()) {
+
                                     Table.get().moveMadeUpdate(PlayerType.HUMAN);
                                 }
+
                                 boardPanel.drawBoard(chessBoard);
                             }
                         });
@@ -559,6 +654,14 @@ public class Table extends Observable {
             assignTileColor();
             assignTilePieceIcon(board);
             highlightLegals(board);
+
+            isKingInCheck =
+                    board.getTile(this.tileId).isTileOccupied() &&
+                            board.getTile(this.tileId).getPiece().toString().equals("King") &&
+                            board.getTile(this.tileId).getPiece().getPieceAlliance()
+                                    == board.currentPlayer().getAlliance() &&
+                            board.currentPlayer().isInCheck();
+
             validate();
             repaint();
         }
@@ -593,9 +696,31 @@ public class Table extends Observable {
             }
         }
 
+        private boolean isKingInCheck() {
+
+            if (!chessBoard.currentPlayer().isInCheck()) {
+                return false;
+            }
+
+            Tile tile = chessBoard.getTile(tileId);
+
+            if (!tile.isTileOccupied()) {
+                return false;
+            }
+
+            Piece piece = tile.getPiece();
+
+            return piece.getPieceType() == Piece.PieceType.KING &&
+                    piece.getPieceAlliance() == chessBoard.currentPlayer().getAlliance();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
+            if (isKingInCheck()) {
+                g.setColor(new Color(220, 50, 50, 180));
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
 
             Graphics2D g2d = (Graphics2D) g.create();
 
@@ -634,14 +759,37 @@ public class Table extends Observable {
                 g2d.drawImage(this.pieceImage, x, y, pieceSize, pieceSize, null);
             }
 
+            if (sourceTile != null &&
+                    sourceTile.getTileCoordinate() == tileId) {
+
+                g2d.setColor(new Color(255, 215, 0));
+                g2d.setStroke(new BasicStroke(4));
+                g2d.drawRect(2, 2, getWidth() - 4, getHeight() - 4);
+            }
+
             g2d.dispose();
         }
 
         private Collection<Move> pieceLegalMoves(final Board board) {
-            if(humanMovedPiece != null && humanMovedPiece.getPieceAlliance() == board.currentPlayer().getAlliance()) {
-                return humanMovedPiece.calculateLegalMoves(board);
+
+            if (humanMovedPiece == null ||
+                    humanMovedPiece.getPieceAlliance() != board.currentPlayer().getAlliance()) {
+                return Collections.emptyList();
             }
-            return Collections.emptyList();
+
+            List<Move> legalMoves = new ArrayList<>();
+
+            for (Move move : humanMovedPiece.calculateLegalMoves(board)) {
+
+                MoveTransition transition =
+                        board.currentPlayer().makeMove(move);
+
+                if (transition.getMoveStatus().isDone()) {
+                    legalMoves.add(move);
+                }
+            }
+
+            return legalMoves;
         }
 
         private void assignTileColor() {
