@@ -6,7 +6,13 @@ import com.chess.engine.board.Move;
 import com.chess.engine.board.Tile;
 import com.chess.engine.pieces.Piece;
 import com.chess.engine.player.MoveTransition;
+import com.chess.engine.player.ai.MiniMax;
+import com.chess.engine.player.ai.MoveStrategy;
 import com.google.common.collect.Lists;
+
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.Clip;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -18,33 +24,37 @@ import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
+import java.util.*;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 import static javax.swing.SwingUtilities.isLeftMouseButton;
 import static javax.swing.SwingUtilities.isRightMouseButton;
 
-public class Table {
+public class Table extends Observable {
 
     private final JFrame gameFrame;
     private final GameHistoryPanel gameHistoryPanel;
     private final TakenPiecesPanel takenPiecesPanel;
     private final BoardPanel boardPanel;
     private final MoveLog moveLog;
+    private final GameSetup gameSetup;
     private Board chessBoard;
-
     private Tile sourceTile;
     private Tile destinationTile;
     private Piece humanMovedPiece;
     private BoardDirection boardDirection;
 
+    private Move computerMove;
+    private boolean aiThinking = false;
+
     private boolean highlightLegalMoves;
 
-    private final static Dimension OUTER_FRAME_DIMENSION = new Dimension(600, 600);
-    private final static Dimension BOARD_PANEL_DIMENSION = new Dimension(400, 350);
-    private final static Dimension TILE_PANEL_DIMENSION = new Dimension(10, 10);
+    private final static Dimension OUTER_FRAME_DIMENSION =
+            new Dimension(1000, 700);
+
+    private final static Dimension TILE_PANEL_DIMENSION =
+            new Dimension(10, 10);
 
     // Path set to art/neo/
     private static String defaultPieceImagesPath = "art/simple/";
@@ -52,29 +62,131 @@ public class Table {
     private final Color lightTileColor = Color.decode("#FFFACD");
     private final Color darkTileColor = Color.decode("#593E1A");
 
-    public Table() {
+    private static final Table INSTANCE = new Table();
+
+    private Table() {
         this.gameFrame = new JFrame("JChess");
         this.gameFrame.setLayout(new BorderLayout());
+
         final JMenuBar tableMenuBar = createTableMenuBar();
         this.gameFrame.setJMenuBar(tableMenuBar);
+
         this.gameFrame.setSize(OUTER_FRAME_DIMENSION);
+
         this.chessBoard = Board.createStandardBoard();
         this.gameHistoryPanel = new GameHistoryPanel();
         this.takenPiecesPanel = new TakenPiecesPanel();
         this.boardPanel = new BoardPanel();
         this.moveLog = new MoveLog();
+
+        addObserver(new TableGameAIWatcher());
+
+        this.gameSetup = new GameSetup(this.gameFrame, true);
         this.boardDirection = BoardDirection.NORMAL;
         this.highlightLegalMoves = false;
-        this.gameFrame.add(this.takenPiecesPanel, BorderLayout.WEST);
-        this.gameFrame.add(this.boardPanel, BorderLayout.CENTER);
-        this.gameFrame.add(this.gameHistoryPanel, BorderLayout.EAST);
+
+        // Dynamic layout
+        JPanel contentPanel = new JPanel(new BoardLayout());
+
+        contentPanel.add(takenPiecesPanel);
+        contentPanel.add(boardPanel);
+        contentPanel.add(gameHistoryPanel);
+
+        this.gameFrame.add(contentPanel, BorderLayout.CENTER);
+
         this.gameFrame.setVisible(true);
+    }
+
+    public static Table get() {
+        return INSTANCE;
+    }
+
+    public void show() {
+        Table.get().getMoveLog().clear();
+        Table.get().getGameHistoryPanel().redo(chessBoard, Table.get().getMoveLog());
+        Table.get().getTakenPiecesPanel().redo(Table.get().getMoveLog());
+        Table.get().getBoardPanel().drawBoard(Table.get().getGameBoard());
+    }
+
+    public GameSetup getGameSetup() {
+        return this.gameSetup;
+    }
+
+    private Board getGameBoard() {
+        return this.chessBoard;
+    }
+
+    private static class BoardLayout implements LayoutManager {
+
+        @Override
+        public void addLayoutComponent(String name, Component comp) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component comp) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            return new Dimension(1000, 700);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            return new Dimension(500, 500);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+
+            int width = parent.getWidth();
+            int height = parent.getHeight();
+
+            // Board must always take the full available height
+            int boardSize = height;
+
+            // Width left after giving full height to square board
+            int remainingWidth = width - boardSize;
+
+            // Remaining space is shared by left and right panels
+            int leftWidth = remainingWidth / 2;
+            int rightWidth = remainingWidth - leftWidth;
+
+            Component leftPanel = parent.getComponent(0);
+            Component board = parent.getComponent(1);
+            Component rightPanel = parent.getComponent(2);
+
+            // LEFT PANEL
+            leftPanel.setBounds(
+                    0,
+                    0,
+                    leftWidth,
+                    height
+            );
+
+            // BOARD
+            board.setBounds(
+                    leftWidth,
+                    0,
+                    boardSize,
+                    boardSize
+            );
+
+            // RIGHT PANEL
+            rightPanel.setBounds(
+                    leftWidth + boardSize,
+                    0,
+                    rightWidth,
+                    height
+            );
+        }
     }
 
     private JMenuBar createTableMenuBar() {
         final JMenuBar tableMenuBar = new JMenuBar();
         tableMenuBar.add(createFileMenu());
         tableMenuBar.add(createPreferencesMenu());
+        tableMenuBar.add(createOptionsMenu());
         return tableMenuBar;
     }
 
@@ -124,6 +236,129 @@ public class Table {
         return preferencesMenu;
     }
 
+    private JMenu createOptionsMenu() {
+
+        final JMenu optionsMenu = new JMenu("Options");
+
+        final JMenuItem setupGameMenuItem = new JMenuItem("Setup Game");
+        setupGameMenuItem.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                Table.get().getGameSetup().promptUser();
+                Table.get().setupUpdate(Table.get().getGameSetup());
+            }
+        });
+        optionsMenu.add(setupGameMenuItem);
+        return optionsMenu;
+    }
+
+    public void setupUpdate(final GameSetup gameSetup) {
+        setChanged();
+        notifyObservers(gameSetup);
+    }
+
+    private static class TableGameAIWatcher implements Observer {
+
+        @Override
+        public void update(final Observable o, final Object arg) {
+            if(Table.get().getGameSetup().isAIPlayer(Table.get().getGameBoard().currentPlayer()) &&
+                    !Table.get().getGameBoard().currentPlayer().isInCheckMate() &&
+                    !Table.get().getGameBoard().currentPlayer().isInStaleMate() &&
+                    !Table.get().aiThinking) {
+
+                Table.get().aiThinking = true;
+                final AIThinkTank thinkTank = new AIThinkTank();
+                thinkTank.execute();
+            }
+            if(Table.get().getGameBoard().currentPlayer().isInCheckMate()) {
+                System.out.println("Game Over! " + Table.get().getGameBoard().currentPlayer() + " is in checkmate!");
+            }
+            if(Table.get().getGameBoard().currentPlayer().isInStaleMate()) {
+                System.out.println("Game Over! " + Table.get().getGameBoard().currentPlayer() + " is in stalemate!");
+            }
+        }
+    }
+
+    public void updateGameBoard(final Board board) {
+        this.chessBoard = board;
+    }
+
+    public void updateComputerMove(final Move move) {
+        this.computerMove = move;
+    }
+
+    private MoveLog getMoveLog() {
+        return this.moveLog;
+    }
+
+    private GameHistoryPanel getGameHistoryPanel() {
+        return this.gameHistoryPanel;
+    }
+
+    private TakenPiecesPanel getTakenPiecesPanel() {
+        return this.takenPiecesPanel;
+    }
+
+    private BoardPanel getBoardPanel() {
+        return this.boardPanel;
+    }
+
+    private void moveMadeUpdate(final PlayerType playerType) {
+        setChanged();
+        notifyObservers();
+    }
+
+    private void playMoveSound() {
+        try {
+            AudioInputStream audioInputStream =
+                    AudioSystem.getAudioInputStream(
+                            new File("art/sounds/move.wav")
+                    );
+
+            Clip clip = AudioSystem.getClip();
+            clip.open(audioInputStream);
+            clip.start();
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static class AIThinkTank extends SwingWorker<Move, String> {
+
+        private AIThinkTank() {}
+
+        @Override
+        protected Move doInBackground() throws Exception {
+
+            final MoveStrategy miniMax = new MiniMax(4);
+            final Move bestMove = miniMax.execute(Table.get().getGameBoard());
+            return bestMove;
+        }
+
+        @Override
+        public void done() {
+            try {
+                final Move bestMove = get();
+                Table.get().updateComputerMove(bestMove);
+                Table.get().updateGameBoard(Table.get().getGameBoard().currentPlayer().makeMove(bestMove).getTransitionBoard());
+                Table.get().getMoveLog().addMove(bestMove);
+                Table.get().playMoveSound();
+                Table.get().getGameHistoryPanel().redo(Table.get().getGameBoard(), Table.get().getMoveLog());
+                Table.get().getTakenPiecesPanel().redo(Table.get().getMoveLog());
+                Table.get().getBoardPanel().drawBoard(Table.get().getGameBoard());
+                Table.get().moveMadeUpdate(PlayerType.COMPUTER);
+            } catch(InterruptedException e) {
+                e.printStackTrace();
+            } catch(ExecutionException e) {
+                e.printStackTrace();;
+            }   finally {
+                Table.get().aiThinking = false;
+            }
+        }
+
+    }
+
     public enum BoardDirection {
 
         NORMAL {
@@ -156,15 +391,45 @@ public class Table {
         final List<TilePanel> boardTiles;
 
         BoardPanel() {
-            super(new GridLayout(8, 8));
+            super(null); // GridLayout hata diya
+
             this.boardTiles = new ArrayList<>();
+
             for(int i = 0; i < BoardUtils.NUM_TILES; i++) {
                 final TilePanel tilePanel = new TilePanel(this, i);
                 this.boardTiles.add(tilePanel);
                 add(tilePanel);
             }
-            setPreferredSize(BOARD_PANEL_DIMENSION);
-            validate();
+
+            setPreferredSize(new Dimension(500, 500));
+            setMinimumSize(new Dimension(250, 250));
+            setBackground(Color.BLACK);
+        }
+
+        @Override
+        public void doLayout() {
+
+            int size = Math.min(getWidth(), getHeight());
+
+            int tileSize = size / 8;
+
+            int boardSize = tileSize * 8;
+
+            int startX = (getWidth() - boardSize) / 2;
+            int startY = (getHeight() - boardSize) / 2;
+
+            for(int i = 0; i < getComponentCount(); i++) {
+
+                int row = i / 8;
+                int col = i % 8;
+
+                getComponent(i).setBounds(
+                        startX + col * tileSize,
+                        startY + row * tileSize,
+                        tileSize,
+                        tileSize
+                );
+            }
         }
 
         public void drawBoard(final Board board) {
@@ -211,6 +476,11 @@ public class Table {
         }
 
     }
+    
+    enum PlayerType {
+        HUMAN,
+        COMPUTER
+    }
 
     private class TilePanel extends JPanel {
 
@@ -229,6 +499,11 @@ public class Table {
             addMouseListener(new MouseListener() {
                 @Override
                 public void mouseClicked(final MouseEvent e) {
+                    // AI ke turn mein board ke saare left clicks ignore karo
+                    if (isLeftMouseButton(e) &&
+                            gameSetup.isAIPlayer(chessBoard.currentPlayer())) {
+                        return;
+                    }
                     if (isRightMouseButton(e)) {
                         sourceTile = null;
                         destinationTile = null;
@@ -247,6 +522,7 @@ public class Table {
                             if(transition.getMoveStatus().isDone()) {
                                 chessBoard = transition.getTransitionBoard();
                                 moveLog.addMove(move);
+                                playMoveSound();
                             }
                             sourceTile = null;
                             destinationTile = null;
@@ -257,6 +533,9 @@ public class Table {
                             public void run() {
                                 gameHistoryPanel.redo(chessBoard, moveLog);
                                 takenPiecesPanel.redo(moveLog);
+                                if(gameSetup.isAIPlayer(chessBoard.currentPlayer())) {
+                                    Table.get().moveMadeUpdate(PlayerType.HUMAN);
+                                }
                                 boardPanel.drawBoard(chessBoard);
                             }
                         });
