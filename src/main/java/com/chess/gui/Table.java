@@ -182,38 +182,44 @@ public class Table extends Observable {
         }
     }
 
-//    private void showGameOverDialog(String message) {
-//
-//        Object[] options = {
-//                "Play Again",
-//                "Exit"
-//        };
-//
-//        int result = JOptionPane.showOptionDialog(
-//                gameFrame,
-//                message,
-//                "Game Over",
-//                JOptionPane.YES_NO_OPTION,
-//                JOptionPane.INFORMATION_MESSAGE,
-//                null,
-//                options,
-//                options[0]
-//        );
-//
-//        if (result == JOptionPane.YES_OPTION) {
-//            restartGame();
-//        } else {
-//            System.exit(0);
-//        }
-//    }
-
     private void showGameOverDialog(String message) {
-        JOptionPane.showMessageDialog(
-                gameFrame,
-                message,
-                "Game Over",
-                JOptionPane.INFORMATION_MESSAGE
+
+        final JDialog dialog = new JDialog(gameFrame, "Game Over", true);
+        dialog.setLayout(new BorderLayout(10, 10));
+        dialog.setSize(350, 180);
+        dialog.setLocationRelativeTo(gameFrame);
+        dialog.setResizable(false);
+
+        JLabel messageLabel = new JLabel(
+                "<html><center>" +
+                        message.replace("\n", "<br>") +
+                        "</center></html>",
+                SwingConstants.CENTER
         );
+
+        dialog.add(messageLabel, BorderLayout.CENTER);
+
+        JPanel buttonPanel = new JPanel();
+
+        JButton playAgainButton = new JButton("Play Again");
+        JButton exitButton = new JButton("Exit");
+
+        buttonPanel.add(playAgainButton);
+        buttonPanel.add(exitButton);
+
+        dialog.add(buttonPanel, BorderLayout.SOUTH);
+
+        playAgainButton.addActionListener(e -> {
+            dialog.dispose();
+            restartGame();
+        });
+
+        exitButton.addActionListener(e -> {
+            dialog.dispose();
+            gameFrame.dispose();
+        });
+
+        dialog.setVisible(true);
     }
 
     private void restartGame() {
